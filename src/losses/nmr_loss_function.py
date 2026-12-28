@@ -394,7 +394,7 @@ class NMRLossFunction(AbstractLossFunction):
         return torch.scatter_reduce(min_vals, 1, inv_idx, curr_loss, reduce="amin", include_self=False)
 
     def _compute_bound_losses(self, dist: torch.Tensor, mask: torch.Tensor, within_chain: bool) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Compute lb/ub hinge losses and apply OR-group reduction."""
+        """Return mean squared bound losses (Å²) and per-group violations (Å)."""
         # dist: (B, K_selected) or (B, K_all) with mask True at selected positions
         ub = torch.relu(dist - self.upper_bound[None][:, mask])
         lb = torch.relu(self.lower_bound[None][:, mask] - dist)
@@ -414,7 +414,8 @@ class NMRLossFunction(AbstractLossFunction):
         )
         lb_or = viol_or - ub_or
 
-        return ub_or.mean(), lb_or.mean(), ub_or, lb_or
+        # Squaring preserves the OR minimum: only one bound can be violated at a time.
+        return ub_or.square().mean(), lb_or.square().mean(), ub_or, lb_or
 
     def _evaluate_index_block(
         self,

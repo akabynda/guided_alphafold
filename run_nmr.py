@@ -11,6 +11,7 @@ from pathlib import Path
 import os
 
 from experiment_manager import ExperimentManager
+from src.utils.guidance import parse_guidance_eps
 from src.utils.io import load_config, write_multi_model_pdb
 from src.utils.process_pipeline_inputs.preprocess_nmr_inputs import main as preprocess_nmr_inputs
 from src.utils.process_pipeline_inputs.preprocess_nmr_inputs import (
@@ -132,6 +133,10 @@ def main():
         '--noe-reduction', '--noe_reduction', choices=('sum', 'mean'),
         help='Override the configured NOE OR-group reduction (default: sum; mean for legacy runs).',
     )
+    parser.add_argument(
+        '--guidance-eps', type=parse_guidance_eps,
+        help='Positive epsilon for smooth per-structure gradient normalization (legacy if unset in CLI and config).',
+    )
     parser.add_argument('--device', type=str, required=False, default="cuda:0")
     parser.add_argument(
         '--run-receipts',
@@ -211,6 +216,7 @@ def main():
             args.wandb_project, args.methyl_rdc_file, args.amide_rdc_file,
             args.amide_relax_file, args.methyl_relax_file,
             noe_reduction=args.noe_reduction,
+            guidance_eps=args.guidance_eps,
         )
     else:
         config_file_path = preprocess_custom_nmr_inputs(
@@ -222,6 +228,7 @@ def main():
             methyl_rdc_file=args.methyl_rdc_file, amide_rdc_file=args.amide_rdc_file,
             amide_relax_file=args.amide_relax_file, methyl_relax_file=args.methyl_relax_file,
             noe_reduction=args.noe_reduction,
+            guidance_eps=args.guidance_eps,
         )
 
     # Loading the config file and merging it with the arguments

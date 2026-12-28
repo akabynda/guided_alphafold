@@ -6,6 +6,7 @@
 # https://transfer.ethz.ch/researchers/noncommercial/ncnd-license.html
 
 from .aa_graphs import THREE_AAS_GRAPHS
+from ..guidance import parse_guidance_eps
 
 from collections import defaultdict
 import requests
@@ -396,7 +397,14 @@ def _set_noe_reduction(config, override):
     nmr["noe_reduction"] = reduction
 
 
-def create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory,  wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None, baseline_config_file_path=DEFAULT_NMR_BASELINE_CONFIG, start_residue_from=1, noe_reduction=None):
+def _set_guidance_eps(config, override):
+    guidance = config["diffusion_process"]["guidance"]
+    if override is not None or "guidance_eps" in guidance:
+        eps = guidance["guidance_eps"] if override is None else override
+        guidance["guidance_eps"] = parse_guidance_eps(eps)
+
+
+def create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory,  wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None, baseline_config_file_path=DEFAULT_NMR_BASELINE_CONFIG, start_residue_from=1, noe_reduction=None, guidance_eps=None):
     configurations_folder = "generated_configurations"
     pdb_id = pdb_id.lower()
     os.makedirs(configurations_folder, exist_ok=True)
@@ -404,6 +412,7 @@ def create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_
     with Path(baseline_config_file_path).open("r") as f:
         config = yaml.safe_load(f)
     _set_noe_reduction(config, noe_reduction)
+    _set_guidance_eps(config, guidance_eps)
 
     # Metadata
     metadata_file_path = os.path.join(input_directory, "metadata", f"{pdb_id.lower()}", f"{pdb_id.lower()}.json")
@@ -719,6 +728,7 @@ def create_nmr_configuration_file_from_custom_inputs(
     methyl_relax_file=None,
     baseline_config_file_path="pipeline_configurations/nmr_baseline.yaml",
     noe_reduction=None,
+    guidance_eps=None,
 ):
     """
     Build a guidance config from a sequence + restraints, with no deposited entry.
@@ -732,6 +742,7 @@ def create_nmr_configuration_file_from_custom_inputs(
     with open(baseline_config_file_path, "r") as f:
         config = yaml.safe_load(f)
     _set_noe_reduction(config, noe_reduction)
+    _set_guidance_eps(config, guidance_eps)
 
     config["general"]["name"] = f"{conformation_id}_nmr_guided"
     config["general"]["output_folder"] = f"{output_directory}"
@@ -817,6 +828,7 @@ def main_from_custom_inputs(
     amide_relax_file=None,
     methyl_relax_file=None,
     noe_reduction=None,
+    guidance_eps=None,
 ):
     """Custom-input entry point: conformation id + sequence + restraint file."""
     baseline_config_file_path = "pipeline_configurations/nmr_baseline.yaml"
@@ -860,10 +872,11 @@ def main_from_custom_inputs(
         methyl_relax_file=order_param_paths["methyl_relax"],
         baseline_config_file_path=baseline_config_file_path,
         noe_reduction=noe_reduction,
+        guidance_eps=guidance_eps,
     )
 
 
-def main(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None, noe_reduction=None):
+def main(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None, noe_reduction=None, guidance_eps=None):
     # Input files
     baseline_config_file_path = DEFAULT_NMR_BASELINE_CONFIG
     reatraints_file_path = download_nmr_restraints(pdb_id, input_directory)
@@ -924,5 +937,5 @@ def main(pdb_id, input_directory, output_directory, wandb_key, wandb_project, me
         exit(0)
 
     # Update config file path
-    config_file_path = create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file_path, amide_rdc_file_path, amide_relax_file_path, methyl_relax_file_path, baseline_config_file_path, noe_reduction=noe_reduction)
+    config_file_path = create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file_path, amide_rdc_file_path, amide_relax_file_path, methyl_relax_file_path, baseline_config_file_path, noe_reduction=noe_reduction, guidance_eps=guidance_eps)
     return config_file_path

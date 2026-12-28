@@ -10,18 +10,28 @@ from typing import List, Optional
 import torch.nn.functional as F
 
 class MultiLossFunction(AbstractLossFunction):
-    def __init__(self, loss_functions: List[AbstractLossFunction], weights: Optional[List[float]] = None, normalize_losses_by_main_loss: bool = False):
+    def __init__(
+        self,
+        loss_functions: List[AbstractLossFunction],
+        weights: Optional[List[float]] = None,
+        normalize_losses_by_main_loss: bool = False,
+        apply_main_weight: bool = False,
+    ):
         self.loss_functions = loss_functions
         self.weights = weights
         self.normalize_losses_by_main_loss = normalize_losses_by_main_loss
+        self.apply_main_weight = apply_main_weight
     
-    def wandb_log(self, x_0_hat):
+    def wandb_log(self, x_0_hat, *, total_loss=None):
         wandb_logs = [loss_function.wandb_log(x_0_hat) for loss_function in self.loss_functions]
-        common_loss = sum(
-            [loss_function.wandb_log(x_0_hat)["loss"] * weight 
-            for loss_function, weight in zip(self.loss_functions,self.weights) 
-            if "loss" in loss_function.wandb_log(x_0_hat) and loss_function.wandb_log(x_0_hat).get("loss") is not None]
-        )
+        if total_loss is not None:
+            common_loss = total_loss.detach().item()
+        else:
+            common_loss = sum(
+                log["loss"] * weight
+                for log, weight in zip(wandb_logs, self.weights)
+                if log.get("loss") is not None
+            )
         wandb_log = {}
         for log in wandb_logs:
             wandb_log.update(log)
@@ -31,10 +41,10 @@ class MultiLossFunction(AbstractLossFunction):
     def __call__(self, x_0_hat, time, structures=None, i=None, step=None):
         loss_function_values = [loss_function(x_0_hat, time, structures=structures, i=i, step=step) for loss_function in self.loss_functions]
         losses = [v[0] for v in loss_function_values]
-        # the first weight is not taken into account. only the rest of the weights since the first is the main loss...!
 
+        # Auxiliary normalization always uses the unweighted main loss.
         main_loss = losses[0]
-        loss_sum = main_loss
+        loss_sum = main_loss * self.weights[0] if self.apply_main_weight else main_loss
         if len(losses) > 1:
             if self.normalize_losses_by_main_loss: 
                 loss_sum = loss_sum + sum([

@@ -95,6 +95,7 @@ loss_function:
     methyl_relax_scale: 0.0
     methyl_relax_file: "" #"pipeline_inputs/nmr_s_2/ubi_methyl_relaxation.csv" #nmr_s_2/ubi_methyl_relaxation.csv
     noe_scale: 1.0
+    noe_reduction: sum  # sum or mean over NOE OR groups
     iid_loss: false
 
 

@@ -107,7 +107,12 @@ class NMRLossFunction(AbstractLossFunction):
         amide_relax_scale: float = 0.0,
         noe_scale: float = 1.0,
         start_residue_from: int = 1,
+        noe_reduction: str = "sum",
     ):
+        if noe_reduction not in ("sum", "mean"):
+            raise ValueError(f"noe_reduction must be 'sum' or 'mean', got {noe_reduction!r}")
+        self.noe_reduction = noe_reduction
+
         # restraints
         self.nmr_data = pd.read_csv(restraint_file)
         self.nmr_data = self.nmr_data[self.nmr_data["type"] == "NOE"].reset_index(drop=True)
@@ -394,7 +399,7 @@ class NMRLossFunction(AbstractLossFunction):
         return torch.scatter_reduce(min_vals, 1, inv_idx, curr_loss, reduce="amin", include_self=False)
 
     def _compute_bound_losses(self, dist: torch.Tensor, mask: torch.Tensor, within_chain: bool) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return mean squared bound losses (Å²) and per-group violations (Å)."""
+        """Return reduced squared bound losses (Å²) and per-group violations (Å)."""
         # dist: (B, K_selected) or (B, K_all) with mask True at selected positions
         ub = torch.relu(dist - self.upper_bound[None][:, mask])
         lb = torch.relu(self.lower_bound[None][:, mask] - dist)
@@ -415,6 +420,9 @@ class NMRLossFunction(AbstractLossFunction):
         lb_or = viol_or - ub_or
 
         # Squaring preserves the OR minimum: only one bound can be violated at a time.
+        # Sum only over groups, keeping the batch average for iid_loss.
+        if self.noe_reduction == "sum":
+            return ub_or.square().sum(dim=1).mean(), lb_or.square().sum(dim=1).mean(), ub_or, lb_or
         return ub_or.square().mean(), lb_or.square().mean(), ub_or, lb_or
 
     def _evaluate_index_block(

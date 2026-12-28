@@ -128,6 +128,10 @@ def main():
     parser.add_argument('--amide_rdc_file', type=str, required=False, default=None)
     parser.add_argument('--amide_relax_file', type=str, required=False, default=None)
     parser.add_argument('--methyl_relax_file', type=str, required=False, default=None)
+    parser.add_argument(
+        '--noe-reduction', '--noe_reduction', choices=('sum', 'mean'),
+        help='Override the configured NOE OR-group reduction (default: sum; mean for legacy runs).',
+    )
     parser.add_argument('--device', type=str, required=False, default="cuda:0")
     parser.add_argument(
         '--run-receipts',
@@ -206,6 +210,7 @@ def main():
             args.pdb_id, args.input_directory, args.output_directory, args.wandb_key,
             args.wandb_project, args.methyl_rdc_file, args.amide_rdc_file,
             args.amide_relax_file, args.methyl_relax_file,
+            noe_reduction=args.noe_reduction,
         )
     else:
         config_file_path = preprocess_custom_nmr_inputs(
@@ -216,6 +221,7 @@ def main():
             start_residue_from=args.start_residue_from,
             methyl_rdc_file=args.methyl_rdc_file, amide_rdc_file=args.amide_rdc_file,
             amide_relax_file=args.amide_relax_file, methyl_relax_file=args.methyl_relax_file,
+            noe_reduction=args.noe_reduction,
         )
 
     # Loading the config file and merging it with the arguments

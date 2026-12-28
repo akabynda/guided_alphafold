@@ -129,6 +129,7 @@ diffusion_process:
     step_size: 1.0
     guidance_direction_scale_factor: 0.3 # this will scale the guidance direction only and not the extra optimized parameters (like bfactor)
     normalize_gradients: true # whether to normalize the gradients or not
+    # guidance_eps: <finite positive number>  # Smooth per-structure normalization; omit for legacy behavior.
     guidance_scale_gradually_increase: false
 
 

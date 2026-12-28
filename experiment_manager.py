@@ -17,6 +17,7 @@ import random
 
 from src.protenix.metrics.rmsd import self_aligned_rmsd
 from src.utils.aa_bonded_pairs import find_bonded_pairs
+from src.utils.guidance import smooth_nmr_gradient
 from src.utils.relaxation import relax_pdb
 from src.utils.io import load_pdb_atom_locations, get_sampler_pdb_inputs, delete_hydrogens, write_back_pdb_coordinates
 from src.utils.io import load_config, namespace_to_dict, query_msa_server
@@ -368,6 +369,9 @@ class ExperimentManager:
 
         structures_gradient_norm = self.config.diffusion_process.guidance.guidance_direction_scale_factor
         normalize_gradients = self.config.diffusion_process.guidance.normalize_gradients
+        guidance_eps = None
+        if normalize_gradients and self.config.loss_function.loss_function_type == ["nmr"]:
+            guidance_eps = getattr(self.config.diffusion_process.guidance, "guidance_eps", None)
         guidance_direction, wandb_log = None, None
         start_guidance_from = self.config.general.denoiser_time_index
         for (step, i) in zip(steps_generator, schedule):
@@ -409,7 +413,9 @@ class ExperimentManager:
                     # Get guidance and add to structures (noisy variable)
                     with torch.no_grad():
                         guidance_direction = structures.grad
-                        if normalize_gradients and not (guidance_direction.abs() < 1e-6).all():
+                        if guidance_eps is not None:
+                            guidance_direction = smooth_nmr_gradient(guidance_direction, guidance_eps)
+                        elif normalize_gradients and not (guidance_direction.abs() < 1e-6).all():
                             normalization_norm = guidance_direction.flatten(1,-1).norm(dim=-1)
                             normalization_norm[normalization_norm < 1e-4] = 1
                             guidance_direction = guidance_direction / normalization_norm[:,None, None]

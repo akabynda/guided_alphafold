@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
+import pytest
 import torch
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -27,9 +29,10 @@ UB = 2.507
 LB = 1.907
 
 
-def _loss() -> NMRLossFunction:
+def _loss(reduction="mean") -> NMRLossFunction:
     # Bypass __init__: only the state used by the reduction is needed.
     loss = NMRLossFunction.__new__(NMRLossFunction)
+    loss.noe_reduction = reduction
     or_ids = torch.tensor([4.0, 4.0, 7.0])
     loss.single_chain_mask_np = np.ones(3, dtype=bool)
     loss.multi_chain_mask_np = np.zeros(3, dtype=bool)
@@ -119,6 +122,88 @@ def test_batched_rows_reduce_independently() -> None:
     _, _, ub_or, lb_or = _reduce(torch.tensor([[1.2, 3.5, 2.5], [2.2, 3.5, 2.5]]))
     total = ub_or + lb_or
     assert total[0, 0].item() > 0 and total[1, 0].item() == 0.0
+
+
+@pytest.mark.parametrize("iid", [False, True])
+@pytest.mark.parametrize("copies", [1, 3])
+def test_group_sum_scales_loss_and_gradient_not_batch(iid, copies):
+    # Different alternatives win in the two iid rows. In the ensemble their
+    # first alternative is satisfied on average; group 2 exceeds by 1 Å.
+    rows = torch.tensor([[LB - 0.5, UB + 1.0, 5.0], [UB + 1.0, LB - 0.25, 3.0]])
+    def evaluate(reduction):
+        distances = rows.repeat(copies, 1).requires_grad_()
+        coords = distances.unsqueeze(-1) * torch.tensor([1.0, 0.0, 0.0])
+        loss = _loss(reduction)
+        loss.device = "cpu"
+        loss.iid_loss = iid
+        with patch.object(loss, "_gather_coords_indices", return_value=(coords, torch.zeros_like(coords))):
+            ub, lb, ub_or, lb_or = loss._evaluate_index_block([0, 1, 2], None, None)
+        value = ub + lb
+        grad, = torch.autograd.grad(value, distances)
+        return value, grad, ub_or + lb_or
+
+    total, grad, violations = evaluate("sum")
+    mean, mean_grad, mean_violations = evaluate("mean")
+    torch.testing.assert_close(total, torch.tensor((0.25 + 4 + 0.0625) / 2 if iid else 1.0))
+    expected = [[-0.5, 0, 2], [0, -0.25, 0]] if iid else [[0., 0., 1.], [0., 0., 1.]]
+    torch.testing.assert_close(grad, torch.tensor(expected).repeat(copies, 1) / copies)
+    torch.testing.assert_close(violations, mean_violations)
+    torch.testing.assert_close(total, 2 * mean)
+    torch.testing.assert_close(grad, 2 * mean_grad)
+
+
+def test_invalid_reduction_fails_before_loading_restraints():
+    with pytest.raises(ValueError, match="noe_reduction.*sum.*mean"):
+        NMRLossFunction(None, None, noe_reduction="median")
+
+
+@pytest.mark.parametrize("configured,override,expected", [
+    (None, None, "sum"), ("mean", None, "mean"), ("sum", "mean", "mean"), ("mean", "sum", "sum"),
+])
+def test_generated_nmr_configs(tmp_path, monkeypatch, configured, override, expected):
+    from src.utils.process_pipeline_inputs import preprocess_nmr_inputs as inputs
+
+    monkeypatch.chdir(tmp_path)
+    baseline = yaml.safe_load((ROOT / "pipeline_configurations/nmr_baseline.yaml").read_text())
+    nmr = baseline["loss_function"]["nmr_loss_function"]
+    assert nmr.pop("noe_reduction") == "sum"
+    if configured is not None:
+        nmr["noe_reduction"] = configured
+    path = tmp_path / "baseline.yaml"
+    path.write_text(yaml.safe_dump(baseline))
+    metadata = tmp_path / "metadata/toy/toy.json"
+    metadata.parent.mkdir(parents=True)
+    metadata.write_text('{"seq":"AAA"}')
+    kwargs = dict(baseline_config_file_path=path, noe_reduction=override)
+    deposited = inputs.create_nmr_configuration_file_from_baseline("toy", ".", "out", None, None, **kwargs)
+    custom = inputs.create_nmr_configuration_file_from_custom_inputs(
+        "custom", "AAA", "toy.csv", "out", None, None, **kwargs
+    )
+    for output in (deposited, custom):
+        config = yaml.safe_load(Path(output).read_text())
+        assert config["loss_function"]["nmr_loss_function"]["noe_reduction"] == expected
+
+
+@pytest.mark.parametrize("args,entry", [
+    (["toy"], "preprocess_nmr_inputs"),
+    (["--conformation_id", "toy", "--sequence", "AAA", "--restraints", "toy.csv"],
+     "preprocess_custom_nmr_inputs"),
+])
+def test_cli_reduction_reaches_preprocessing(args, entry):
+    # Stop at the preprocessing boundary, before any file, network or model access.
+    with patch.dict(sys.modules, {"experiment_manager": Mock(), "src.metrics.nmr_metrics": Mock()}):
+        import run_nmr
+
+        with patch.object(run_nmr, entry, side_effect=StopIteration) as preprocess:
+            with patch.object(sys, "argv", ["run_nmr.py", *args, "--noe-reduction", "mean"]):
+                with pytest.raises(StopIteration):
+                    run_nmr.main()
+            assert preprocess.call_args.kwargs["noe_reduction"] == "mean"
+            with patch.object(sys, "argv", ["run_nmr.py", *args, "--noe-reduction", "median"]):
+                with pytest.raises(SystemExit) as error:
+                    run_nmr.main()
+            assert error.value.code == 2
+            preprocess.assert_called_once()
 
 
 if __name__ == "__main__":

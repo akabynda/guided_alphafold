@@ -140,6 +140,7 @@ class ExperimentManager:
     def _get_loss_function(self):
         loss_functions = []
         weights = []
+        standalone_nmr = self.config.loss_function.loss_function_type == ["nmr"]
 
         # Defining objects for the main loss functions!
         self.density_loss_function = None
@@ -169,7 +170,7 @@ class ExperimentManager:
             elif loss_function_type == "nmr":
                 noe_config = self.config.loss_function.nmr_loss_function
                 # Only standalone NMR changes its default; joint runs keep the group average.
-                default_reduction = "sum" if self.config.loss_function.loss_function_type == ["nmr"] else "mean"
+                default_reduction = "sum" if standalone_nmr else "mean"
                 loss_function = NMRLossFunction(restraint_file=noe_config.reference_nmr,
                                                         pdb_file=noe_config.pdb_file,
                                                         atom_array=self.model_manager.atom_array,
@@ -283,7 +284,8 @@ class ExperimentManager:
 
         return MultiLossFunction(
             loss_functions, weights, 
-            normalize_losses_by_main_loss=getattr(self.config.loss_function, "normalize_losses_by_main_loss", False)
+            normalize_losses_by_main_loss=getattr(self.config.loss_function, "normalize_losses_by_main_loss", False),
+            apply_main_weight=standalone_nmr,
         )
 
     def query_msa_server(self):
@@ -384,9 +386,10 @@ class ExperimentManager:
                 wandb_log = {}
                 if i != (self.config.model_manager.diffusion_N - 1):
                     loss_value, losses, new_x_0_hat = self.loss_function(x_0_hat, i / (self.config.model_manager.diffusion_N - 1), structures=structures, i=i, step=step)
-                    wandb_log = self.loss_function.wandb_log(x_0_hat)
+                    log_kwargs = {"total_loss": loss_value} if self.config.loss_function.loss_function_type == ["nmr"] else {}
+                    wandb_log = self.loss_function.wandb_log(x_0_hat, **log_kwargs)
                     if new_x_0_hat is not None:
-                        wandb_log = self.loss_function.wandb_log(new_x_0_hat)
+                        wandb_log = self.loss_function.wandb_log(new_x_0_hat, **log_kwargs)
                         x_0_hat = new_x_0_hat
                     if self.receipt_ledger is not None:
                         self.receipt_ledger.record_scalar(

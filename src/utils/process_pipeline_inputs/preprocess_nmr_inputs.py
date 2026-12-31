@@ -388,22 +388,13 @@ def save_metadata(pdb_id, sequence, root):
     with open(metadata_file_path, 'w') as outfile:
         json.dump(metadata, outfile, indent=4)
 
-def _set_noe_reduction(config, override):
-    nmr = config["loss_function"]["nmr_loss_function"]
-    reduction = nmr.get("noe_reduction", "sum") if override is None else override
-    if reduction not in ("sum", "mean"):
-        raise ValueError(f"noe_reduction must be 'sum' or 'mean', got {reduction!r}")
-    nmr["noe_reduction"] = reduction
-
-
-def create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory,  wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None, baseline_config_file_path=DEFAULT_NMR_BASELINE_CONFIG, start_residue_from=1, noe_reduction=None):
+def create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory,  wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None, baseline_config_file_path=DEFAULT_NMR_BASELINE_CONFIG, start_residue_from=1):
     configurations_folder = "generated_configurations"
     pdb_id = pdb_id.lower()
     os.makedirs(configurations_folder, exist_ok=True)
 
     with Path(baseline_config_file_path).open("r") as f:
         config = yaml.safe_load(f)
-    _set_noe_reduction(config, noe_reduction)
 
     # Metadata
     metadata_file_path = os.path.join(input_directory, "metadata", f"{pdb_id.lower()}", f"{pdb_id.lower()}.json")
@@ -718,7 +709,6 @@ def create_nmr_configuration_file_from_custom_inputs(
     amide_relax_file=None,
     methyl_relax_file=None,
     baseline_config_file_path="pipeline_configurations/nmr_baseline.yaml",
-    noe_reduction=None,
 ):
     """
     Build a guidance config from a sequence + restraints, with no deposited entry.
@@ -731,7 +721,6 @@ def create_nmr_configuration_file_from_custom_inputs(
 
     with open(baseline_config_file_path, "r") as f:
         config = yaml.safe_load(f)
-    _set_noe_reduction(config, noe_reduction)
 
     config["general"]["name"] = f"{conformation_id}_nmr_guided"
     config["general"]["output_folder"] = f"{output_directory}"
@@ -816,7 +805,6 @@ def main_from_custom_inputs(
     amide_rdc_file=None,
     amide_relax_file=None,
     methyl_relax_file=None,
-    noe_reduction=None,
 ):
     """Custom-input entry point: conformation id + sequence + restraint file."""
     baseline_config_file_path = "pipeline_configurations/nmr_baseline.yaml"
@@ -859,11 +847,10 @@ def main_from_custom_inputs(
         amide_relax_file=order_param_paths["amide_relax"],
         methyl_relax_file=order_param_paths["methyl_relax"],
         baseline_config_file_path=baseline_config_file_path,
-        noe_reduction=noe_reduction,
     )
 
 
-def main(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None, noe_reduction=None):
+def main(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file=None, amide_rdc_file=None, amide_relax_file=None, methyl_relax_file=None):
     # Input files
     baseline_config_file_path = DEFAULT_NMR_BASELINE_CONFIG
     reatraints_file_path = download_nmr_restraints(pdb_id, input_directory)
@@ -924,5 +911,5 @@ def main(pdb_id, input_directory, output_directory, wandb_key, wandb_project, me
         exit(0)
 
     # Update config file path
-    config_file_path = create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file_path, amide_rdc_file_path, amide_relax_file_path, methyl_relax_file_path, baseline_config_file_path, noe_reduction=noe_reduction)
+    config_file_path = create_nmr_configuration_file_from_baseline(pdb_id, input_directory, output_directory, wandb_key, wandb_project, methyl_rdc_file_path, amide_rdc_file_path, amide_relax_file_path, methyl_relax_file_path, baseline_config_file_path)
     return config_file_path

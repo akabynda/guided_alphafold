@@ -168,8 +168,6 @@ class ExperimentManager:
 
             elif loss_function_type == "nmr":
                 noe_config = self.config.loss_function.nmr_loss_function
-                # Only standalone NMR changes its default; joint runs keep the group average.
-                default_reduction = "sum" if self.config.loss_function.loss_function_type == ["nmr"] else "mean"
                 loss_function = NMRLossFunction(restraint_file=noe_config.reference_nmr,
                                                         pdb_file=noe_config.pdb_file,
                                                         atom_array=self.model_manager.atom_array,
@@ -183,7 +181,6 @@ class ExperimentManager:
                                                         methyl_rdc_scale=noe_config.methyl_rdc_scale,
                                                         methyl_rdc_file=noe_config.methyl_rdc_file,
                                                         noe_scale=noe_config.noe_scale,
-                                                        noe_reduction=getattr(noe_config, "noe_reduction", default_reduction),
                                                         # op_n_bootstrap=noe_config.op_n_bootstrap,
                                                         start_residue_from=getattr(self.config.protein, "start_residue_from", 1) or 1,
                                                         iid_loss=noe_config.iid_loss)
